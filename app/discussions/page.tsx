@@ -10,15 +10,10 @@ import { LanguageSwitcher } from "@/components/language-switcher"
 import { Footer } from "@/components/footer"
 import { useAuth } from '@/lib/auth-context'
 import { useLanguage } from '@/components/language-provider'
-import { supabase, Comment, Proposal, Process } from '@/lib/supabase'
-import { Search, MessageSquare, Vote, Calendar, User, FileText } from "lucide-react"
+import { supabase } from '@/lib/supabase'
+import { fetchDiscussionItems, type DiscussionItem } from '@/lib/discussions'
+import { Search, MessageSquare, Vote, Calendar } from "lucide-react"
 import Link from "next/link"
-
-interface DiscussionItem {
-  proposal: Proposal & { process: Process }
-  comments: Comment[]
-  recent_activity: string
-}
 
 export default function DiscussionsPage() {
   const { user } = useAuth()
@@ -33,49 +28,7 @@ export default function DiscussionsPage() {
 
   const fetchDiscussions = async () => {
     try {
-      // Fetch proposals with their processes and comments
-      const { data: proposalsData, error: proposalsError } = await supabase
-        .from('proposals')
-        .select(`
-          *,
-          process:processes(*)
-        `)
-        .eq('status', 'approved')
-        .order('created_at', { ascending: false })
-
-      if (proposalsError) {
-        console.error('Error fetching proposals:', proposalsError)
-        return
-      }
-
-      // Fetch comments for each proposal
-      const discussionsWithComments = await Promise.all(
-        (proposalsData || []).map(async (proposal) => {
-          const { data: comments } = await supabase
-            .from('comments')
-            .select('*')
-            .eq('proposal_id', proposal.id)
-            .order('created_at', { ascending: false })
-
-          // Find the most recent activity
-          const recentActivity = comments && comments.length > 0 
-            ? comments[0].created_at 
-            : proposal.created_at
-
-          return {
-            proposal,
-            comments: comments || [],
-            recent_activity: recentActivity
-          }
-        })
-      )
-
-      // Sort by recent activity
-      discussionsWithComments.sort((a, b) => 
-        new Date(b.recent_activity).getTime() - new Date(a.recent_activity).getTime()
-      )
-
-      setDiscussions(discussionsWithComments)
+      setDiscussions(await fetchDiscussionItems(supabase))
 
     } catch (error) {
       console.error('Error:', error)
