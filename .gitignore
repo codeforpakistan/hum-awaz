@@ -27,6 +27,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-supabase/
+
 CLAUDE.md
 .mcp.json

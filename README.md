@@ -89,82 +89,91 @@ notifications   → User alerts and updates
 
 ---
 
-## 🚀 Getting Started
+## Getting Started (Local Supabase + Docker)
 
-### **Prerequisites**
-- Node.js 18+ and pnpm
-- Supabase account and project
-- Git for version control
+Run **Hum Awaz** locally with **Docker Desktop** and the **Supabase CLI** (hosted Supabase is optional). See [SETUP.md](./SETUP.md) for the quick reference.
 
-### **Installation**
+### Prerequisites
+- **Node.js 18+** and **pnpm** (npm install -g pnpm)
+- **Docker Desktop** (Windows with WSL 2, macOS, or Docker Engine on Linux)
+- **Supabase CLI** (npx supabase v3.4.0+ or global supabase CLI)
 
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/codeforpakistan/hum-awaaz.git
-   cd hum-awaaz
-   ```
+### Installation & Local Setup
 
-2. **Install dependencies**
-   ```bash
-   pnpm install
-   ```
+1. **Clone and install dependencies:**
+```powershell
+git clone https://github.com/codeforpakistan/hum-awaz.git
+cd hum-awaz
+pnpm install
+```
 
-3. **Environment Setup**
-   Create `.env.local` file:
-   ```env
-   NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
-   NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
-   ```
+2. **Start local Supabase (PostgreSQL, Auth, PostgREST, Studio, Mailpit):**
+```powershell
+npx supabase start
+npx supabase status
+```
 
-4. **Database Setup**
-   ```bash
-   # Run database migrations in order:
-   # 1. Drop existing tables (if any)
-   psql -h your-db-host -d your-db -f supabase/step1-drop-tables.sql
-   
-   # 2. Create schema and tables
-   psql -h your-db-host -d your-db -f supabase/step2-create-schema.sql
-   
-   # 3. Insert sample data
-   psql -h your-db-host -d your-db -f supabase/step3-sample-data.sql
-   ```
+3. **Configure environment variables:**
+- Windows PowerShell: Copy-Item .env.example .env.local
+- macOS / Linux: cp .env.example .env.local
 
-5. **Run Development Server**
-   ```bash
-   pnpm run dev
-   ```
+Fill .env.local with the local URL and keys from npx supabase status (keep SUPABASE_SERVICE_ROLE_KEY server-side only):
+```env
+NEXT_PUBLIC_SUPABASE_URL="http://127.0.0.1:54321"
+NEXT_PUBLIC_SUPABASE_ANON_KEY="<Publishable or anon key>"
+SUPABASE_SERVICE_ROLE_KEY="<Secret or service_role key>"
+NEXT_PUBLIC_APP_URL="http://localhost:3000"
+NEXT_PUBLIC_APP_NAME="Hum Awaz"
+```
 
-6. **Open Application**
-   Navigate to [http://localhost:3000](http://localhost:3000)
+4. **Database migrations & seed data:**
+All 10 migrations in supabase/migrations/ and sample processes in supabase/seed.sql run automatically on start and reset:
+```powershell
+npx supabase db reset
+```
+
+5. **Run the development server:**
+```powershell
+pnpm dev
+```
+Open http://localhost:3000 to see the app and seeded consultation processes.
+
+6. **Local signup, login & Admin role SQL:**
+Email confirmation is disabled for local development in supabase/config.jsonc (enable_confirmations: false), so new users at /register sign in immediately. Production auth confirmation remains unchanged.
+
+To assign the government_admin role to your local registered account, run in Supabase Studio (http://127.0.0.1:54323 -> SQL Editor):
+```sql
+INSERT INTO public.user_roles (user_id, role, scope, is_active)
+SELECT id, 'government_admin', 'platform', true
+FROM auth.users
+WHERE email = 'your-registered-email@example.com'
+ON CONFLICT DO NOTHING;
+```
+
+7. **Test Admin API & stop services:**
+- Windows PowerShell: Invoke-RestMethod -Uri http://localhost:3000/api/admin/users -Headers @{ Authorization = "Bearer <ACCESS_TOKEN>" }
+- macOS / Linux: curl -H "Authorization: Bearer <ACCESS_TOKEN>" http://localhost:3000/api/admin/users
+- Stop local Supabase: npx supabase stop
+- Troubleshooting: Ensure Docker Desktop is running before npx supabase start; if pnpm blocks sharp, set sharp: true in pnpm-workspace.yaml.
+- Hosted Supabase (optional): Replace .env.local with your hosted Supabase credentials and apply supabase/migrations/.
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 
 ```
-hum-awaaz/
-├── app/                    # Next.js App Router pages
-│   ├── (auth)/            # Authentication pages
-│   ├── dashboard/         # User dashboard
-│   ├── processes/         # Democratic processes
-│   │   ├── [id]/         # Individual process pages
-│   │   └── new/          # Create new process
-│   ├── proposals/         # Citizen proposals
-│   └── layout.tsx        # Global layout
-├── components/            # Reusable UI components
-│   ├── ui/               # Shadcn/ui components
-│   ├── main-nav.tsx      # Navigation component
-│   ├── language-provider.tsx # i18n context
-│   └── footer.tsx        # Footer component
-├── lib/                  # Utility libraries
-│   ├── supabase.ts       # Database client
-│   ├── auth-context.tsx  # Authentication context
-│   └── utils.ts          # Helper functions
-├── supabase/             # Database scripts
-│   ├── step1-drop-tables.sql
-│   ├── step2-create-schema.sql
-│   └── step3-sample-data.sql
-└── public/               # Static assets
+hum-awaz/
+├── app/                    # Next.js App Router pages & API routes
+│   ├── admin/              # Admin dashboard pages
+│   ├── api/admin/users/    # Server-side Admin Users API
+│   ├── dashboard/          # User dashboard
+│   ├── processes/          # Democratic processes
+│   ├── login/              # Login page
+│   └── register/           # Registration page
+├── components/             # Reusable UI components
+├── lib/                    # Supabase client, auth context, admin hook
+├── migrations/             # Original source SQL migration files
+└── supabase/               # Local Supabase CLI config, migrations, and seed.sql
 ```
 
 ---
