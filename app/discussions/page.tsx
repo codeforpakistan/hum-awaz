@@ -10,13 +10,13 @@ import { LanguageSwitcher } from "@/components/language-switcher"
 import { Footer } from "@/components/footer"
 import { useAuth } from '@/lib/auth-context'
 import { useLanguage } from '@/components/language-provider'
-import { supabase, Comment, Proposal, Process } from '@/lib/supabase'
+import { supabase, Discussion, Proposal, Process } from '@/lib/supabase'
 import { Search, MessageSquare, Vote, Calendar, User, FileText } from "lucide-react"
 import Link from "next/link"
 
 interface DiscussionItem {
   proposal: Proposal & { process: Process }
-  comments: Comment[]
+  comments: Discussion[]
   recent_activity: string
 }
 
@@ -52,9 +52,10 @@ export default function DiscussionsPage() {
       const discussionsWithComments = await Promise.all(
         (proposalsData || []).map(async (proposal) => {
           const { data: comments } = await supabase
-            .from('comments')
+            .from('discussions')
             .select('*')
             .eq('proposal_id', proposal.id)
+            .eq('is_deleted', false)
             .order('created_at', { ascending: false })
 
           // Find the most recent activity
@@ -98,8 +99,8 @@ export default function DiscussionsPage() {
     return language === 'ur' && item.description_ur ? item.description_ur : item.description
   }
 
-  const getPhaseLabel = (phase: string) => {
-    return t(`phase.${phase}`)
+  const getStatusLabel = (status: string) => {
+    return t(`status.${status}`)
   }
 
   const getCategoryLabel = (category: string) => {
@@ -232,7 +233,7 @@ export default function DiscussionsPage() {
                       <div className="space-y-2 flex-1">
                         <div className="flex items-center gap-2">
                           <Badge variant="outline">
-                            {getPhaseLabel(discussion.proposal.process.phase)}
+                            {getStatusLabel(discussion.proposal.process.status)}
                           </Badge>
                           <Badge variant="secondary">
                             {getCategoryLabel(discussion.proposal.process.category)}
@@ -253,7 +254,7 @@ export default function DiscussionsPage() {
                       {/* Process Information */}
                       <div className="text-sm text-muted-foreground">
                         <p className="font-medium">Process: {getTitle(discussion.proposal.process)}</p>
-                        <p>Location: {discussion.proposal.process.location}</p>
+                        <p>Organization: {discussion.proposal.process.organization || discussion.proposal.process.scope}</p>
                       </div>
 
                       {/* Discussion Stats */}
