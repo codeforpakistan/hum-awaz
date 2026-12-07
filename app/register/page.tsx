@@ -34,12 +34,16 @@ export default function RegisterPage() {
       return
     }
 
-    const { error } = await signUp(email, password, fullName)
+    const { data, error } = await signUp(email, password, fullName)
     
     if (error) {
       setError(error.message)
     } else {
-      router.push('/login?message=Please check your email to confirm your account')
+      if (data?.session) {
+        router.push('/dashboard')
+      } else {
+        router.push('/login?message=Please check your email to confirm your account')
+      }
     }
     
     setLoading(false)
