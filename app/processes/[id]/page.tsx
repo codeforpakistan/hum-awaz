@@ -35,12 +35,14 @@ import {
   FileText,
   ChevronLeft,
   Plus,
+  Bell,
 } from 'lucide-react';
 
 import Link from 'next/link';
 
 export default function ProcessDetailPage() {
   const params = useParams();
+  const processId = typeof params.id === 'string' ? params.id : params.id?.[0];
   const router = useRouter();
   const { user } = useAuth();
   const { t, language } = useLanguage();
@@ -49,6 +51,8 @@ export default function ProcessDetailPage() {
   const [discussions, setDiscussions] = useState<Discussion[]>([]);
   const [votes, setVotes] = useState<Vote[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isFollowing, setIsFollowing] = useState(false);
+  const [followLoading, setFollowLoading] = useState(false);
   const [newProposal, setNewProposal] = useState({
     title: '',
     title_ur: '',
@@ -340,6 +344,61 @@ export default function ProcessDetailPage() {
     );
   };
 
+  useEffect(() => {
+    const checkFollowStatus = async () => {
+      if (!user || !processId) {
+        setIsFollowing(false);
+        return;
+      }
+      const { data } = await supabase
+        .from('process_followers')
+        .select('id')
+        .eq('process_id', processId)
+        .eq('user_id', user.id)
+        .maybeSingle();
+      setIsFollowing(!!data);
+    };
+    checkFollowStatus();
+  }, [processId, user]);
+
+  const handleToggleFollow = async () => {
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+    if (!process || followLoading) return;
+
+    setFollowLoading(true);
+    try {
+      if (isFollowing) {
+        const { error: unfollowError } = await supabase
+          .from('process_followers')
+          .delete()
+          .eq('process_id', process.id)
+          .eq('user_id', user.id);
+        if (unfollowError) {
+          console.error('Error unfollowing process:', unfollowError);
+        } else {
+          setIsFollowing(false);
+        }
+      } else {
+        const { error: followError } = await supabase
+          .from('process_followers')
+          .upsert(
+            { process_id: process.id, user_id: user.id },
+            { onConflict: 'process_id,user_id', ignoreDuplicates: true }
+          );
+        if (followError) {
+          console.error('Error following process:', followError);
+        } else {
+          setIsFollowing(true);
+        }
+      }
+    } finally {
+      setFollowLoading(false);
+    }
+  };
+
   const getProposalDiscussions = (proposalId: string) => {
     return discussions.filter((d) => d.proposal_id === proposalId);
   };
@@ -442,9 +501,21 @@ export default function ProcessDetailPage() {
                     {t(`category.${process.category.toLowerCase()}`)}
                   </Badge>
                 </div>
-                <div className="flex items-start justify-between">
+                <div className="flex items-start justify-between gap-4">
                   <h1 className="text-3xl font-bold">{getTitle(process)}</h1>
-                  <ShareButton
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      type="button"
+                      variant={isFollowing ? 'secondary' : 'outline'}
+                      size="sm"
+                      onClick={handleToggleFollow}
+                      disabled={followLoading}
+                      className="flex items-center gap-2"
+                    >
+                      <Bell className={`h-4 w-4 ${isFollowing ? 'fill-current' : ''}`} />
+                      {isFollowing ? 'Following' : 'Follow'}
+                    </Button>
+                    <ShareButton
                     url={`${
                       typeof window !== 'undefined'
                         ? window.location.origin
@@ -458,6 +529,7 @@ export default function ProcessDetailPage() {
                     )}. Vote, discuss, and help shape our nation's future.`}
                     variant="default"
                   />
+                  </div>
                 </div>
                 <p className="text-lg text-muted-foreground max-w-3xl">
                   {getDescription(process)}

@@ -106,7 +106,7 @@ export interface Participation {
 export interface Notification {
   id: string
   user_id: string
-  type: 'proposal_approved' | 'proposal_rejected' | 'new_comment' | 'process_ending' | 'vote_milestone'
+  type: 'proposal_approved' | 'proposal_rejected' | 'new_comment' | 'process_ending' | 'vote_milestone' | 'admin_announcement' | 'process_update'
   title: string
   message: string
   related_process_id?: string
