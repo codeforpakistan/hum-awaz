@@ -46,7 +46,8 @@ export default function ProcessDetailPage() {
   const { t, language } = useLanguage();
   const [process, setProcess] = useState<Process | null>(null);
   const [proposals, setProposals] = useState<Proposal[]>([]);
-  const [discussions, setDiscussions] = useState<Discussion[]>([]);
+  type DiscussionWithAuthor = Discussion & { author?: { full_name?: string; username?: string } | null };
+  const [discussions, setDiscussions] = useState<DiscussionWithAuthor[]>([]);
   const [votes, setVotes] = useState<Vote[]>([]);
   const [loading, setLoading] = useState(true);
   const [newProposal, setNewProposal] = useState({
@@ -138,9 +139,28 @@ export default function ProcessDetailPage() {
         console.error('Error fetching discussions:', discussionsError);
       }
 
-      console.log('Fetched discussions:', discussionsData);
-      console.log('OrCondition used:', orCondition);
-      setDiscussions(discussionsData || []);
+      const authorIds = Array.from(
+        new Set((discussionsData || []).map((d) => d.author_id).filter(Boolean))
+      );
+      let authorMap = new Map<string, { full_name?: string; username?: string }>();
+      if (authorIds.length > 0) {
+        const { data: profilesData } = await supabase
+          .from('profiles')
+          .select('id, full_name, username')
+          .in('id', authorIds);
+        authorMap = new Map(
+          (profilesData || []).map((prof) => [
+            prof.id,
+            { full_name: prof.full_name, username: prof.username },
+          ])
+        );
+      }
+      setDiscussions(
+        (discussionsData || []).map((d) => ({
+          ...d,
+          author: authorMap.get(d.author_id) || null,
+        }))
+      );
 
       // Track participation
       if (user) {
@@ -606,7 +626,7 @@ export default function ProcessDetailPage() {
                                 {getContent(discussion)}
                               </p>
                               <p className="text-xs text-muted-foreground mt-1">
-                                By User •{' '}
+                                By {discussion.author?.full_name || discussion.author?.username || 'Citizen'} •{' '}
                                 {new Date(
                                   discussion.created_at
                                 ).toLocaleDateString()}
@@ -782,14 +802,6 @@ export default function ProcessDetailPage() {
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-4">
-                    {(() => {
-                      console.log('All discussions:', discussions);
-                      console.log(
-                        'Process discussions:',
-                        discussions.filter((d) => !d.proposal_id)
-                      );
-                      return null;
-                    })()}
                     {discussions
                       .filter((d) => !d.proposal_id)
                       .map((discussion) => (
@@ -799,7 +811,7 @@ export default function ProcessDetailPage() {
                         >
                           <p>{getContent(discussion)}</p>
                           <p className="text-xs text-muted-foreground mt-1">
-                            By User •{' '}
+                            By {discussion.author?.full_name || discussion.author?.username || 'Citizen'} •{' '}
                             {new Date(
                               discussion.created_at
                             ).toLocaleDateString()}
