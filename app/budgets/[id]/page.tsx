@@ -10,7 +10,17 @@ import { Footer } from '@/components/footer'
 import { supabase } from '@/lib/supabase'
 import type { Budget, BudgetCategory, BudgetVote, BudgetVoteAllocation, BudgetAllocationSummary } from '@/lib/supabase'
 import Link from 'next/link'
-import { ArrowLeft, Calendar, DollarSign, Users, TrendingUp, Vote, Save, AlertCircle } from 'lucide-react'
+import { ArrowLeft, Calendar, DollarSign, Users, TrendingUp, Vote, Save, AlertCircle, BarChart3 } from 'lucide-react'
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  Cell,
+} from 'recharts'
 
 interface BudgetWithCategories extends Budget {
   categories: BudgetCategory[]
@@ -260,6 +270,20 @@ export default function BudgetDetailPage() {
   const isOverBudget = totalAllocated > budget.total_amount
   const progress = getProgress()
 
+  const chartData = budget.categories.map((category) => {
+    const summary = budget.allocation_summary?.find(s => s.category_id === category.id)
+    const name = language === 'ur' && category.name_ur ? category.name_ur : category.name
+    return {
+      id: category.id,
+      name,
+      totalAllocated: Number(summary?.total_allocated || 0),
+      averageAllocation: Number(summary?.average_allocation || 0),
+      voteCount: Number(summary?.vote_count || 0),
+      color: category.color || '#3B82F6',
+    }
+  })
+  const totalChartVotes = chartData.reduce((sum, item) => sum + item.voteCount, 0)
+
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Navigation */}
@@ -355,7 +379,90 @@ export default function BudgetDetailPage() {
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             {/* Budget Categories */}
-            <div className="lg:col-span-2">
+            <div className="lg:col-span-2 space-y-6">
+              {/* Allocation Results Chart */}
+              <div className="bg-white shadow rounded-lg">
+                <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <BarChart3 className="w-5 h-5 text-blue-600" />
+                    <div>
+                      <h2 className="text-lg font-medium text-gray-900">
+                        {language === 'ur' ? 'بجٹ تقسیم کے نتائج' : 'Allocation Results'}
+                      </h2>
+                      <p className="text-sm text-gray-600">
+                        {language === 'ur'
+                          ? 'ہر کیٹگری کے لیے کل مختص رقم'
+                          : 'Total allocation per category'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <div className="p-6">
+                  {chartData.length === 0 ? (
+                    <div className="h-48 flex items-center justify-center text-sm text-gray-500">
+                      {t('noCategoriesYet')}
+                    </div>
+                  ) : (
+                    <>
+                      {totalChartVotes === 0 && (
+                        <div className="mb-4 rounded-md bg-gray-50 border border-gray-200 px-4 py-2 text-sm text-gray-600">
+                          {language === 'ur'
+                            ? 'ابھی تک کوئی ووٹ نہیں ڈالا گیا۔ ووٹنگ شروع ہونے کے بعد کل تقسیم یہاں نظر آئے گی۔'
+                            : 'No votes have been cast yet. Category totals will appear here once voting begins.'}
+                        </div>
+                      )}
+                      <div className="h-72 w-full" dir="ltr">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart
+                            data={chartData}
+                            margin={{ top: 10, right: 16, left: 16, bottom: 20 }}
+                          >
+                            <CartesianGrid strokeDasharray="3 3" />
+                            <XAxis
+                              dataKey="name"
+                              interval={0}
+                              tick={{ fontSize: 12 }}
+                              tickFormatter={(value: string) =>
+                                value.length > 16 ? `${value.slice(0, 15)}…` : value
+                              }
+                            />
+                            <YAxis
+                              allowDecimals={false}
+                              width={80}
+                              tick={{ fontSize: 12 }}
+                              domain={[
+                                0,
+                                (dataMax: number) =>
+                                  dataMax > 0 ? Math.ceil(dataMax * 1.1) : budget.total_amount || 100,
+                              ]}
+                              tickFormatter={(value: number) =>
+                                formatCurrency(value, budget.currency)
+                              }
+                            />
+                            <Tooltip
+                              formatter={(value: number) => [
+                                formatCurrency(Number(value), budget.currency),
+                                t('totalAllocated'),
+                              ]}
+                            />
+                            <Bar
+                              dataKey="totalAllocated"
+                              name={t('totalAllocated')}
+                              maxBarSize={64}
+                              radius={[4, 4, 0, 0]}
+                            >
+                              {chartData.map((entry) => (
+                                <Cell key={entry.id} fill={entry.color} />
+                              ))}
+                            </Bar>
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
               <div className="bg-white shadow rounded-lg">
                 <div className="px-6 py-4 border-b border-gray-200">
                   <h2 className="text-lg font-medium text-gray-900">
@@ -398,6 +505,7 @@ export default function BudgetDetailPage() {
                     {budget.categories.map((category) => {
                       const currentAllocation = allocations[category.id] || 0
                       const summary = budget.allocation_summary?.find(s => s.category_id === category.id)
+                      const totalCategoryAllocated = summary?.total_allocated || 0
                       const averageAllocation = summary?.average_allocation || 0
                       const voteCount = summary?.vote_count || 0
 
@@ -452,7 +560,13 @@ export default function BudgetDetailPage() {
                               </div>
                             </div>
                           ) : (
-                            <div className="mt-4 grid grid-cols-3 gap-4 text-sm">
+                            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
+                              <div>
+                                <p className="text-gray-600">{t('totalAllocated')}</p>
+                                <p className="font-medium">
+                                  {formatCurrency(totalCategoryAllocated, budget.currency)}
+                                </p>
+                              </div>
                               <div>
                                 <p className="text-gray-600">{t('averageAllocation')}</p>
                                 <p className="font-medium">
