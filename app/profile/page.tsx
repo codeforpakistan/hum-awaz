@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { redirect } from 'next/navigation'
 import { useAuth } from '@/lib/auth-context'
+import { useLanguage } from '@/components/language-provider'
 import { MainNav } from '@/components/main-nav'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { Footer } from '@/components/footer'
@@ -15,12 +16,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
-import { supabase, Profile } from '@/lib/supabase'
-import { Vote, User, Save, Shield, AlertCircle } from 'lucide-react'
+import { supabase, Profile, Notification } from '@/lib/supabase'
+import { Vote, User, Save, Shield, AlertCircle, Bell, Check, CheckCheck } from 'lucide-react'
 import Link from 'next/link'
 
 export default function ProfilePage() {
   const { user, loading: authLoading, signOut } = useAuth()
+  const { language } = useLanguage()
+  const [notifications, setNotifications] = useState<Notification[]>([])
+  const [notificationsLoading, setNotificationsLoading] = useState(false)
+  const [updatingNotificationId, setUpdatingNotificationId] = useState<string | null>(null)
+  const [markingAllRead, setMarkingAllRead] = useState(false)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -47,8 +53,71 @@ export default function ProfilePage() {
     }
     if (user) {
       fetchProfile()
+      fetchNotifications()
     }
   }, [user, authLoading])
+
+  const fetchNotifications = async () => {
+    if (!user) return
+    setNotificationsLoading(true)
+    try {
+      const { data, error } = await supabase
+        .from('notifications')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false })
+
+      if (error) {
+        console.error('Error fetching notifications:', error)
+        return
+      }
+      setNotifications(data || [])
+    } finally {
+      setNotificationsLoading(false)
+    }
+  }
+
+  const markNotificationAsRead = async (notificationId: string) => {
+    if (!user || updatingNotificationId) return
+    setUpdatingNotificationId(notificationId)
+    try {
+      const { error } = await supabase
+        .from('notifications')
+        .update({ is_read: true })
+        .eq('id', notificationId)
+        .eq('user_id', user.id)
+
+      if (error) {
+        console.error('Error marking notification as read:', error)
+        return
+      }
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === notificationId ? { ...n, is_read: true } : n))
+      )
+    } finally {
+      setUpdatingNotificationId(null)
+    }
+  }
+
+  const markAllNotificationsAsRead = async () => {
+    if (!user || markingAllRead) return
+    setMarkingAllRead(true)
+    try {
+      const { error } = await supabase
+        .from('notifications')
+        .update({ is_read: true })
+        .eq('user_id', user.id)
+        .eq('is_read', false)
+
+      if (error) {
+        console.error('Error marking all notifications as read:', error)
+        return
+      }
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })))
+    } finally {
+      setMarkingAllRead(false)
+    }
+  }
 
   const fetchProfile = async () => {
     if (!user) return
