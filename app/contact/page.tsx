@@ -9,23 +9,65 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/lib/auth-context'
 import { useLanguage } from '@/components/language-provider'
-import { Vote, Mail, Phone, MapPin, MessageCircle } from 'lucide-react'
+import { Vote, Mail, Phone, MapPin, MessageCircle, AlertCircle } from 'lucide-react'
 import Link from 'next/link'
 
 export default function ContactPage() {
   const { user } = useAuth()
   const { language } = useLanguage()
   const [submitted, setSubmitted] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
+  const [formData, setFormData] = useState({
+    name: '',
+    email: '',
+    subject: '',
+    message: '',
+  })
 
   const isUrdu = language === 'ur'
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    // For demo purposes, just show success message
-    setSubmitted(true)
-    setTimeout(() => setSubmitted(false), 3000)
+    if (submitting) return
+
+    setError('')
+    setSubmitting(true)
+    try {
+      const { error: insertError } = await supabase
+        .from('contact_messages')
+        .insert({
+          name: formData.name.trim(),
+          email: formData.email.trim(),
+          subject: formData.subject.trim(),
+          message: formData.message.trim(),
+        })
+
+      if (insertError) {
+        setError(
+          isUrdu
+            ? '\u067e\u06cc\u063a\u0627\u0645 \u0628\u06be\u06cc\u062c\u0646\u06d2 \u0645\u06cc\u06ba \u062e\u0631\u0627\u0628\u06cc \u067e\u06cc\u0634 \u0622\u0626\u06cc\u06d4 \u0628\u0631\u0627\u06c1 \u06a9\u0631\u0645 \u062f\u0648\u0628\u0627\u0631\u06c1 \u06a9\u0648\u0634\u0634 \u06a9\u0631\u06cc\u06ba\u06d4'
+            : 'Failed to send your message. Please try again.'
+        )
+        return
+      }
+
+      setFormData({ name: '', email: '', subject: '', message: '' })
+      setSubmitted(true)
+      setTimeout(() => setSubmitted(false), 3000)
+    } catch {
+      setError(
+        isUrdu
+          ? '\u067e\u06cc\u063a\u0627\u0645 \u0628\u06be\u06cc\u062c\u0646\u06d2 \u0645\u06cc\u06ba \u062e\u0631\u0627\u0628\u06cc \u067e\u06cc\u0634 \u0622\u0626\u06cc\u06d4 \u0628\u0631\u0627\u06c1 \u06a9\u0631\u0645 \u062f\u0648\u0628\u0627\u0631\u06c1 \u06a9\u0648\u0634\u0634 \u06a9\u0631\u06cc\u06ba\u06d4'
+          : 'Failed to send your message. Please try again.'
+      )
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -90,6 +132,12 @@ export default function ContactPage() {
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleSubmit} className="space-y-4">
+                  {error && (
+                    <Alert variant="destructive">
+                      <AlertCircle className="h-4 w-4" />
+                      <AlertDescription>{error}</AlertDescription>
+                    </Alert>
+                  )}
                   <div className="space-y-2">
                     <Label htmlFor="name">
                       {isUrdu ? 'نام' : 'Name'}
@@ -97,6 +145,8 @@ export default function ContactPage() {
                     <Input 
                       id="name" 
                       placeholder={isUrdu ? 'آپ کا نام' : 'Your name'} 
+                      value={formData.name}
+                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                       required 
                     />
                   </div>
@@ -108,6 +158,8 @@ export default function ContactPage() {
                       id="email" 
                       type="email" 
                       placeholder={isUrdu ? 'آپ کا ای میل ایڈریس' : 'Your email address'} 
+                      value={formData.email}
+                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                       required 
                     />
                   </div>
@@ -118,6 +170,8 @@ export default function ContactPage() {
                     <Input 
                       id="subject" 
                       placeholder={isUrdu ? 'پیغام کا موضوع' : 'Message subject'} 
+                      value={formData.subject}
+                      onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
                       required 
                     />
                   </div>
@@ -129,10 +183,12 @@ export default function ContactPage() {
                       id="message" 
                       placeholder={isUrdu ? 'تفصیلی پیغام لکھیں...' : 'Write your detailed message...'}
                       rows={5}
+                      value={formData.message}
+                      onChange={(e) => setFormData({ ...formData, message: e.target.value })}
                       required 
                     />
                   </div>
-                  <Button type="submit" className="w-full" disabled={submitted}>
+                  <Button type="submit" className="w-full" disabled={submitted || submitting}>
                     {submitted 
                       ? (isUrdu ? 'بھیج دیا گیا!' : 'Sent!') 
                       : (isUrdu ? 'پیغام بھیجیں' : 'Send Message')
