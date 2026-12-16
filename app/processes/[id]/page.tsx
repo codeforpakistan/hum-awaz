@@ -22,7 +22,7 @@ import { Footer } from '@/components/footer';
 import { ShareButton } from '@/components/share-button';
 import { useAuth } from '@/lib/auth-context';
 import { useLanguage } from '@/components/language-provider';
-import { supabase, Process, Proposal, Vote, Discussion } from '@/lib/supabase';
+import { supabase, Process, Proposal, Vote, Discussion, ProcessSignature } from '@/lib/supabase';
 import {
   Vote as VoteIcon,
   Users,
@@ -36,6 +36,7 @@ import {
   ChevronLeft,
   Plus,
   Bell,
+  PenTool,
 } from 'lucide-react';
 
 import Link from 'next/link';
@@ -54,6 +55,9 @@ export default function ProcessDetailPage() {
   const [loading, setLoading] = useState(true);
   const [isFollowing, setIsFollowing] = useState(false);
   const [followLoading, setFollowLoading] = useState(false);
+  const [userSignature, setUserSignature] = useState<ProcessSignature | null>(null);
+  const [signatureComment, setSignatureComment] = useState('');
+  const [signatureLoading, setSignatureLoading] = useState(false);
   const [newProposal, setNewProposal] = useState({
     title: '',
     title_ur: '',
@@ -381,6 +385,97 @@ export default function ProcessDetailPage() {
     checkFollowStatus();
   }, [processId, user]);
 
+  useEffect(() => {
+    const fetchUserSignature = async () => {
+      if (!user || !processId) {
+        setUserSignature(null);
+        setSignatureComment('');
+        return;
+      }
+      const { data } = await supabase
+        .from('process_signatures')
+        .select('*')
+        .eq('process_id', processId)
+        .eq('user_id', user.id)
+        .eq('signature_type', 'support')
+        .maybeSingle();
+      setUserSignature(data || null);
+      setSignatureComment(data?.comment || '');
+    };
+    fetchUserSignature();
+  }, [processId, user]);
+
+  const refreshSignatureCount = async (targetProcessId: string) => {
+    const { data } = await supabase
+      .from('processes')
+      .select('current_signatures')
+      .eq('id', targetProcessId)
+      .single();
+    if (data) {
+      setProcess((prev) =>
+        prev ? { ...prev, current_signatures: data.current_signatures } : prev
+      );
+    }
+  };
+
+  const handleSignProcess = async () => {
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+    if (!process || signatureLoading) return;
+
+    setSignatureLoading(true);
+    try {
+      const { data, error: signError } = await supabase
+        .from('process_signatures')
+        .upsert(
+          {
+            process_id: process.id,
+            user_id: user.id,
+            signature_type: 'support',
+            comment: signatureComment.trim() || null,
+          },
+          { onConflict: 'process_id,user_id,signature_type' }
+        )
+        .select()
+        .single();
+
+      if (signError) {
+        console.error('Error signing process:', signError);
+      } else {
+        setUserSignature(data);
+        await refreshSignatureCount(process.id);
+      }
+    } finally {
+      setSignatureLoading(false);
+    }
+  };
+
+  const handleRemoveSignature = async () => {
+    if (!user || !process || signatureLoading) return;
+
+    setSignatureLoading(true);
+    try {
+      const { error: removeError } = await supabase
+        .from('process_signatures')
+        .delete()
+        .eq('process_id', process.id)
+        .eq('user_id', user.id)
+        .eq('signature_type', 'support');
+
+      if (removeError) {
+        console.error('Error removing signature:', removeError);
+      } else {
+        setUserSignature(null);
+        setSignatureComment('');
+        await refreshSignatureCount(process.id);
+      }
+    } finally {
+      setSignatureLoading(false);
+    }
+  };
+
   const handleToggleFollow = async () => {
     if (!user) {
       router.push('/login');
@@ -576,6 +671,92 @@ export default function ProcessDetailPage() {
               </div>
             </div>
           </div>
+
+          {process.signature_threshold > 0 && (
+            <Card className="mb-6">
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between gap-4 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <PenTool className="h-5 w-5 text-emerald-600" />
+                    <CardTitle className="text-lg">{t('signatureProgress')}</CardTitle>
+                  </div>
+                  {(process.current_signatures || 0) >= process.signature_threshold && (
+                    <Badge variant="default">{t('thresholdMet')}</Badge>
+                  )}
+                </div>
+                <CardDescription>
+                  {t('currentSignatures')}: {process.current_signatures || 0} / {process.signature_threshold}
+                  {process.signature_deadline && (
+                    <span className="ml-3">
+                      {'\u2022'} {t('signatureDeadline')}:{' '}
+                      {new Date(process.signature_deadline).toLocaleDateString()}
+                    </span>
+                  )}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="w-full bg-muted rounded-full h-2.5 overflow-hidden">
+                  <div
+                    className="bg-emerald-600 h-2.5 rounded-full transition-all duration-300"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          ((process.current_signatures || 0) / process.signature_threshold) * 100
+                        )
+                      )}%`,
+                    }}
+                  />
+                </div>
+                {user ? (
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="signature-comment">{t('signatureComment')}</Label>
+                      <Input
+                        id="signature-comment"
+                        value={signatureComment}
+                        onChange={(e) => setSignatureComment(e.target.value)}
+                        placeholder={
+                          language === 'ur'
+                            ? '\u0627\u067e\u0646\u06cc \u062d\u0645\u0627\u06cc\u062a \u0645\u06cc\u06ba \u062a\u0628\u0635\u0631\u06c1 \u0644\u06a9\u06be\u06cc\u06ba...'
+                            : 'Share why you support this process...'
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Button
+                        type="button"
+                        onClick={handleSignProcess}
+                        disabled={signatureLoading}
+                      >
+                        <PenTool className="h-4 w-4 mr-2" />
+                        {userSignature
+                          ? language === 'ur'
+                            ? '\u062a\u0628\u0635\u0631\u06c1 \u0627\u067e \u0688\u06cc\u0679 \u06a9\u0631\u06cc\u06ba'
+                            : 'Update Comment'
+                          : t('signProcess')}
+                      </Button>
+                      {userSignature && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={handleRemoveSignature}
+                          disabled={signatureLoading}
+                        >
+                          {t('removeSignature')}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <Button type="button" onClick={() => router.push('/login')}>
+                    <PenTool className="h-4 w-4 mr-2" />
+                    {t('signProcess')}
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+          )}
 
           <Tabs defaultValue="proposals" className="space-y-6">
             <TabsList>
