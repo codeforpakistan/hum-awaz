@@ -7,16 +7,17 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
+import { Label } from '@/components/ui/label'
 import { useLanguage } from '@/components/language-provider'
 import { supabase, Process } from '@/lib/supabase'
 import { toast } from 'sonner'
-import { Eye, Settings, Filter, Users, Calendar } from 'lucide-react'
+import { Eye, Settings, Filter, Users, Calendar, MessageSquareReply } from 'lucide-react'
 import Link from 'next/link'
 
 type StatusFilter = 'all' | 'draft' | 'active' | 'closed' | 'completed'
 
 export default function AdminProcessesPage() {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const [processes, setProcesses] = useState<Process[]>([])
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
@@ -24,6 +25,10 @@ export default function AdminProcessesPage() {
   const [newStatus, setNewStatus] = useState('')
   const [reason, setReason] = useState('')
   const [actionLoading, setActionLoading] = useState(false)
+  const [responseDialog, setResponseDialog] = useState<Process | null>(null)
+  const [responseEn, setResponseEn] = useState('')
+  const [responseUr, setResponseUr] = useState('')
+  const [responseSaving, setResponseSaving] = useState(false)
 
   const fetchProcesses = useCallback(async () => {
     setLoading(true)
@@ -82,6 +87,50 @@ export default function AdminProcessesPage() {
       toast.error(t('common.error'))
     } finally {
       setActionLoading(false)
+    }
+  }
+
+  const handleSaveResponse = async () => {
+    if (!responseDialog || responseSaving) return
+    const trimmedEn = responseEn.trim()
+    const trimmedUr = responseUr.trim()
+    if (!trimmedEn && !responseDialog.government_response) return
+
+    setResponseSaving(true)
+    try {
+      const nextEn = trimmedEn || responseDialog.government_response || null
+      const nextUr = trimmedUr || null
+      const nextDate = responseDialog.response_date || new Date().toISOString()
+
+      const { error } = await supabase
+        .from('processes')
+        .update({
+          government_response: nextEn,
+          government_response_ur: nextUr,
+          response_date: nextDate,
+        })
+        .eq('id', responseDialog.id)
+
+      if (error) {
+        console.error('Error saving government response:', error)
+        toast.error(error.message || t('common.error'))
+        return
+      }
+
+      toast.success(
+        language === 'ur'
+          ? '\u062d\u06a9\u0648\u0645\u062a\u06cc \u062c\u0648\u0627\u0628 \u0645\u062d\u0641\u0648\u0638 \u06c1\u0648 \u06af\u06cc\u0627'
+          : 'Government response saved'
+      )
+      setResponseDialog(null)
+      setResponseEn('')
+      setResponseUr('')
+      fetchProcesses()
+    } catch (error) {
+      console.error('Error saving government response:', error)
+      toast.error(t('common.error'))
+    } finally {
+      setResponseSaving(false)
     }
   }
 
@@ -213,6 +262,83 @@ export default function AdminProcessesPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Government response dialog */}
+      <Dialog
+        open={!!responseDialog}
+        onOpenChange={(open) => {
+          if (!open) {
+            setResponseDialog(null)
+            setResponseEn('')
+            setResponseUr('')
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('governmentResponse')}</DialogTitle>
+            <DialogDescription>
+              {responseDialog?.title}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="gov-response-en">
+                {language === 'ur' ? '\u0627\u0646\u06af\u0631\u06cc\u0632\u06cc \u062c\u0648\u0627\u0628' : 'Response (English)'}
+              </Label>
+              <Textarea
+                id="gov-response-en"
+                placeholder={
+                  language === 'ur'
+                    ? '\u0627\u0646\u06af\u0631\u06cc\u0632\u06cc \u0645\u06cc\u06ba \u062d\u06a9\u0648\u0645\u062a\u06cc \u062c\u0648\u0627\u0628 \u0644\u06a9\u06be\u06cc\u06ba...'
+                    : 'Enter official government response in English...'
+                }
+                value={responseEn}
+                onChange={(e) => setResponseEn(e.target.value)}
+                rows={4}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="gov-response-ur">
+                {language === 'ur' ? '\u0627\u0631\u062f\u0648 \u062c\u0648\u0627\u0628 (\u0627\u062e\u062a\u06cc\u0627\u0631\u06cc)' : 'Response (Urdu - Optional)'}
+              </Label>
+              <Textarea
+                id="gov-response-ur"
+                dir="rtl"
+                placeholder={
+                  language === 'ur'
+                    ? '\u0627\u0631\u062f\u0648 \u0645\u06cc\u06ba \u062d\u06a9\u0648\u0645\u062a\u06cc \u062c\u0648\u0627\u0628 \u0644\u06a9\u06be\u06cc\u06ba...'
+                    : 'Enter official government response in Urdu...'
+                }
+                value={responseUr}
+                onChange={(e) => setResponseUr(e.target.value)}
+                rows={4}
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setResponseDialog(null)
+                setResponseEn('')
+                setResponseUr('')
+              }}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button
+              disabled={responseSaving || (!responseEn.trim() && !responseDialog?.government_response)}
+              onClick={handleSaveResponse}
+            >
+              {responseSaving ? t('common.loading') : t('common.save')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Status change dialog */}
       <Dialog open={!!actionDialog} onOpenChange={(open) => { if (!open) { setActionDialog(null); setReason(''); setNewStatus('') } }}>
