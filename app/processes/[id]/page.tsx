@@ -36,6 +36,7 @@ import {
   ChevronLeft,
   Plus,
   Bell,
+  Building2,
 } from 'lucide-react';
 
 import Link from 'next/link';
@@ -576,6 +577,36 @@ export default function ProcessDetailPage() {
               </div>
             </div>
           </div>
+
+          {(process.government_response || process.government_response_ur) && (
+            <Card className="mb-6 border-emerald-200 bg-emerald-50/40 dark:border-emerald-900 dark:bg-emerald-950/20">
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between gap-4 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <Building2 className="h-5 w-5 text-emerald-600" />
+                    <CardTitle className="text-lg">{t('governmentResponse')}</CardTitle>
+                  </div>
+                  {process.response_date && (
+                    <span className="text-xs text-muted-foreground">
+                      {new Date(process.response_date).toLocaleDateString(
+                        language === 'ur' ? 'ur-PK' : 'en-US'
+                      )}
+                    </span>
+                  )}
+                </div>
+              </CardHeader>
+              <CardContent>
+                <p
+                  className="text-sm leading-relaxed whitespace-pre-line"
+                  dir={language === 'ur' && process.government_response_ur ? 'rtl' : 'ltr'}
+                >
+                  {language === 'ur' && process.government_response_ur
+                    ? process.government_response_ur
+                    : process.government_response}
+                </p>
+              </CardContent>
+            </Card>
+          )}
 
           <Tabs defaultValue="proposals" className="space-y-6">
             <TabsList>
