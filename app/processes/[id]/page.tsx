@@ -22,7 +22,7 @@ import { Footer } from '@/components/footer';
 import { ShareButton } from '@/components/share-button';
 import { useAuth } from '@/lib/auth-context';
 import { useLanguage } from '@/components/language-provider';
-import { supabase, Process, Proposal, Vote, Discussion } from '@/lib/supabase';
+import { supabase, Process, Proposal, Vote, Discussion, Meeting } from '@/lib/supabase';
 import {
   Vote as VoteIcon,
   Users,
@@ -36,6 +36,9 @@ import {
   ChevronLeft,
   Plus,
   Bell,
+  Video,
+  ExternalLink,
+  AlertCircle,
 } from 'lucide-react';
 
 import Link from 'next/link';
@@ -54,6 +57,22 @@ export default function ProcessDetailPage() {
   const [loading, setLoading] = useState(true);
   const [isFollowing, setIsFollowing] = useState(false);
   const [followLoading, setFollowLoading] = useState(false);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [meetingCounts, setMeetingCounts] = useState<Record<string, number>>({});
+  const [myMeetingIds, setMyMeetingIds] = useState<string[]>([]);
+  const [rsvpLoadingId, setRsvpLoadingId] = useState<string | null>(null);
+  const [meetingError, setMeetingError] = useState('');
+  const [showCreateMeeting, setShowCreateMeeting] = useState(false);
+  const [creatingMeeting, setCreatingMeeting] = useState(false);
+  const [newMeeting, setNewMeeting] = useState({
+    title: '',
+    meeting_type: 'in_person' as 'in_person' | 'online' | 'hybrid',
+    start_time: '',
+    end_time: '',
+    location: '',
+    online_meeting_url: '',
+    max_attendees: '',
+  });
   const [newProposal, setNewProposal] = useState({
     title: '',
     title_ur: '',
@@ -381,6 +400,132 @@ export default function ProcessDetailPage() {
     checkFollowStatus();
   }, [processId, user]);
 
+  const fetchMeetings = async () => {
+    if (!processId) return;
+    const { data: meetingsData } = await supabase
+      .from('meetings')
+      .select('*')
+      .eq('process_id', processId)
+      .order('start_time', { ascending: true });
+
+    const list = meetingsData || [];
+    setMeetings(list);
+
+    if (list.length === 0) {
+      setMeetingCounts({});
+      setMyMeetingIds([]);
+      return;
+    }
+
+    const ids = list.map((m) => m.id);
+    const { data: statsData } = await supabase
+      .from('meeting_stats')
+      .select('id, registered_count')
+      .in('id', ids);
+
+    const counts: Record<string, number> = {};
+    (statsData || []).forEach((s: { id: string; registered_count: number }) => {
+      counts[s.id] = Number(s.registered_count || 0);
+    });
+    setMeetingCounts(counts);
+
+    if (user) {
+      const { data: myRows } = await supabase
+        .from('meeting_attendees')
+        .select('meeting_id')
+        .eq('user_id', user.id)
+        .eq('attendance_status', 'registered')
+        .in('meeting_id', ids);
+      setMyMeetingIds((myRows || []).map((r: { meeting_id: string }) => r.meeting_id));
+    } else {
+      setMyMeetingIds([]);
+    }
+  };
+
+  useEffect(() => {
+    fetchMeetings();
+  }, [processId, user]);
+
+  const handleToggleMeetingRsvp = async (meeting: Meeting) => {
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+    if (rsvpLoadingId) return;
+
+    setMeetingError('');
+    setRsvpLoadingId(meeting.id);
+    try {
+      const isRegistered = myMeetingIds.includes(meeting.id);
+      if (isRegistered) {
+        const { error: cancelErr } = await supabase
+          .from('meeting_attendees')
+          .delete()
+          .eq('meeting_id', meeting.id)
+          .eq('user_id', user.id);
+        if (cancelErr) {
+          setMeetingError(cancelErr.message);
+          return;
+        }
+      } else {
+        const { error: regErr } = await supabase
+          .from('meeting_attendees')
+          .insert({
+            meeting_id: meeting.id,
+            user_id: user.id,
+            attendance_status: 'registered',
+          });
+        if (regErr) {
+          setMeetingError(regErr.message);
+          return;
+        }
+      }
+      await fetchMeetings();
+    } finally {
+      setRsvpLoadingId(null);
+    }
+  };
+
+  const handleCreateMeeting = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !process || creatingMeeting) return;
+
+    setMeetingError('');
+    setCreatingMeeting(true);
+    try {
+      const { error: createErr } = await supabase.from('meetings').insert({
+        process_id: process.id,
+        organizer_id: user.id,
+        title: newMeeting.title.trim(),
+        meeting_type: newMeeting.meeting_type,
+        start_time: new Date(newMeeting.start_time).toISOString(),
+        end_time: new Date(newMeeting.end_time).toISOString(),
+        location: newMeeting.location.trim() || null,
+        online_meeting_url: newMeeting.online_meeting_url.trim() || null,
+        max_attendees: newMeeting.max_attendees ? Number(newMeeting.max_attendees) : null,
+      });
+
+      if (createErr) {
+        setMeetingError(createErr.message);
+        return;
+      }
+
+      setNewMeeting({
+        title: '',
+        meeting_type: 'in_person',
+        start_time: '',
+        end_time: '',
+        location: '',
+        online_meeting_url: '',
+        max_attendees: '',
+      });
+      setShowCreateMeeting(false);
+      await fetchMeetings();
+    } finally {
+      setCreatingMeeting(false);
+    }
+  };
+
   const handleToggleFollow = async () => {
     if (!user) {
       router.push('/login');
@@ -596,6 +741,10 @@ export default function ProcessDetailPage() {
               <TabsTrigger value="submit" className="flex items-center gap-2">
                 <Plus className="h-4 w-4" />
                 Submit Proposal
+              </TabsTrigger>
+              <TabsTrigger value="meetings" className="flex items-center gap-2">
+                <Calendar className="h-4 w-4" />
+                Meetings ({meetings.length})
               </TabsTrigger>
             </TabsList>
 
@@ -932,6 +1081,208 @@ export default function ProcessDetailPage() {
                   </div>
                 </CardContent>
               </Card>
+            </TabsContent>
+            <TabsContent value="meetings" className="space-y-6">
+              {meetingError && (
+                <Alert variant="destructive">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertDescription>{meetingError}</AlertDescription>
+                </Alert>
+              )}
+
+              {user && process.created_by === user.id && (
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowCreateMeeting((v) => !v)}
+                  >
+                    <Plus className="h-4 w-4 mr-2" />
+                    {showCreateMeeting ? 'Cancel' : 'Create Meeting'}
+                  </Button>
+                </div>
+              )}
+
+              {showCreateMeeting && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Create Meeting</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <form onSubmit={handleCreateMeeting} className="space-y-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="meeting-title">Title</Label>
+                        <Input
+                          id="meeting-title"
+                          value={newMeeting.title}
+                          onChange={(e) => setNewMeeting({ ...newMeeting, title: e.target.value })}
+                          required
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="meeting-type">Type</Label>
+                        <select
+                          id="meeting-type"
+                          value={newMeeting.meeting_type}
+                          onChange={(e) =>
+                            setNewMeeting({
+                              ...newMeeting,
+                              meeting_type: e.target.value as 'in_person' | 'online' | 'hybrid',
+                            })
+                          }
+                          className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                        >
+                          <option value="in_person">In Person</option>
+                          <option value="online">Online</option>
+                          <option value="hybrid">Hybrid</option>
+                        </select>
+                      </div>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-2">
+                          <Label htmlFor="meeting-start">Start Time</Label>
+                          <Input
+                            id="meeting-start"
+                            type="datetime-local"
+                            value={newMeeting.start_time}
+                            onChange={(e) => setNewMeeting({ ...newMeeting, start_time: e.target.value })}
+                            required
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="meeting-end">End Time</Label>
+                          <Input
+                            id="meeting-end"
+                            type="datetime-local"
+                            value={newMeeting.end_time}
+                            onChange={(e) => setNewMeeting({ ...newMeeting, end_time: e.target.value })}
+                            required
+                          />
+                        </div>
+                      </div>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-2">
+                          <Label htmlFor="meeting-location">Location (Optional)</Label>
+                          <Input
+                            id="meeting-location"
+                            value={newMeeting.location}
+                            onChange={(e) => setNewMeeting({ ...newMeeting, location: e.target.value })}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="meeting-url">Online URL (Optional)</Label>
+                          <Input
+                            id="meeting-url"
+                            type="url"
+                            value={newMeeting.online_meeting_url}
+                            onChange={(e) =>
+                              setNewMeeting({ ...newMeeting, online_meeting_url: e.target.value })
+                            }
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="meeting-max">Max Attendees (Optional)</Label>
+                        <Input
+                          id="meeting-max"
+                          type="number"
+                          min="1"
+                          value={newMeeting.max_attendees}
+                          onChange={(e) =>
+                            setNewMeeting({ ...newMeeting, max_attendees: e.target.value })
+                          }
+                        />
+                      </div>
+                      <Button type="submit" disabled={creatingMeeting}>
+                        {creatingMeeting ? 'Creating...' : 'Save Meeting'}
+                      </Button>
+                    </form>
+                  </CardContent>
+                </Card>
+              )}
+
+              {meetings.length === 0 ? (
+                <Card>
+                  <CardContent className="py-10 text-center text-muted-foreground">
+                    No meetings scheduled yet.
+                  </CardContent>
+                </Card>
+              ) : (
+                <div className="space-y-4">
+                  {meetings.map((meeting) => {
+                    const registered = meetingCounts[meeting.id] || 0;
+                    const seatsLeft =
+                      meeting.max_attendees != null
+                        ? Math.max(0, meeting.max_attendees - registered)
+                        : null;
+                    const isRegistered = myMeetingIds.includes(meeting.id);
+                    const isFull = seatsLeft !== null && seatsLeft === 0 && !isRegistered;
+
+                    return (
+                      <Card key={meeting.id}>
+                        <CardHeader className="pb-3">
+                          <div className="flex items-start justify-between gap-4 flex-wrap">
+                            <div>
+                              <CardTitle className="text-lg">
+                                {language === 'ur' && meeting.title_ur
+                                  ? meeting.title_ur
+                                  : meeting.title}
+                              </CardTitle>
+                              <CardDescription className="mt-1">
+                                {new Date(meeting.start_time).toLocaleString()} -{' '}
+                                {new Date(meeting.end_time).toLocaleString()}
+                              </CardDescription>
+                            </div>
+                            <Badge variant="outline">
+                              {t(`meetingType.${meeting.meeting_type}`) || meeting.meeting_type}
+                            </Badge>
+                          </div>
+                        </CardHeader>
+                        <CardContent className="space-y-3">
+                          <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
+                            {meeting.location && (
+                              <span className="flex items-center gap-1">
+                                <MapPin className="h-4 w-4" />
+                                {language === 'ur' && meeting.location_ur
+                                  ? meeting.location_ur
+                                  : meeting.location}
+                              </span>
+                            )}
+                            {meeting.online_meeting_url && (
+                              <a
+                                href={meeting.online_meeting_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center gap-1 text-emerald-600 hover:underline"
+                              >
+                                <Video className="h-4 w-4" />
+                                Join link
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
+                            {seatsLeft !== null && (
+                              <span className="flex items-center gap-1">
+                                <Users className="h-4 w-4" />
+                                {seatsLeft} seats left
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <Button
+                              type="button"
+                              variant={isRegistered ? 'outline' : 'default'}
+                              size="sm"
+                              disabled={rsvpLoadingId === meeting.id}
+                              onClick={() => handleToggleMeetingRsvp(meeting)}
+                            >
+                              {isRegistered ? 'Cancel RSVP' : isFull ? 'Full' : 'Register'}
+                            </Button>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </div>
+              )}
             </TabsContent>
           </Tabs>
         </div>
